@@ -82,7 +82,12 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from matplotlib.ticker import PercentFormatter
+from matplotlib.ticker import (
+    LogLocator,
+    NullFormatter,
+    PercentFormatter,
+    StrMethodFormatter,
+)
 from openpyxl.drawing.image import Image as XLImage
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -304,7 +309,7 @@ CONFIG: dict = {
     # when False, those points are labelled "In Line".
     "band_blank_within_1sd_discount_position": True,
     # Points beyond this many SDs from the trend line receive scatter labels
-    "scatter_label_sd_threshold": 1.5,
+    "scatter_label_sd_threshold": 1.8,
     # Within-bin outlier-detection parameters
     "robust_zscore_threshold": 3.5,
     "robust_iqr_multiplier": 1.5,
@@ -1593,6 +1598,11 @@ def plot_segment_chart(
     # List value on a log axis; discount on a LINEAR axis (zero / negative
     # discounts cannot be shown on a log scale).
     ax.set_xscale("log")
+    # Show x-axis ticks as whole numbers with thousands separators
+    # (e.g. 10,000 / 20,000 / 50,000) instead of 10^4-style labels.
+    ax.xaxis.set_major_locator(LogLocator(base=10, subs=(1.0, 2.0, 5.0)))
+    ax.xaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
+    ax.xaxis.set_minor_formatter(NullFormatter())
     ax.yaxis.set_major_formatter(PercentFormatter(xmax=1.0, decimals=0))
     ax.axhline(0, color="grey", lw=0.8)
     # Keep the y-range to the data (bands can otherwise extend past 100 %).
@@ -2137,14 +2147,6 @@ def main() -> int:
             raw_df, aggregate=args.aggregate, by_product_group=args.by_product_group
         )
 
-        # Resolve the output location BEFORE the (potentially long) analysis
-        # and chart display, so a cancelled Save dialog does not discard work.
-        output_path = (
-            Path(args.output_outliers)
-            if args.output_outliers
-            else choose_output_file(CONFIG["default_output_filename"])
-        )
-
         # Chart PNGs live in a temporary folder that is removed automatically,
         # including when an error occurs part-way through.
         with tempfile.TemporaryDirectory(prefix="discount_band_charts_") as tmp:
@@ -2154,6 +2156,15 @@ def main() -> int:
                 show=args.show,
                 chart_dir=Path(tmp),
                 save_chart=Path(args.save_chart) if args.save_chart else None,
+            )
+
+            # Ask for the output location AFTER the charts have been shown.
+            # This must stay inside the 'with' block: the chart PNGs in the
+            # temporary folder are needed by write_output_workbook().
+            output_path = (
+                Path(args.output_outliers)
+                if args.output_outliers
+                else choose_output_file(CONFIG["default_output_filename"])
             )
             write_output_workbook(
                 output_path, analysis_df, summary_df, charts, filter_log, removed_rows
