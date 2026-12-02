@@ -36,6 +36,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.ticker import LogLocator, NullFormatter, StrMethodFormatter
 from openpyxl import load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -137,7 +138,7 @@ CONFIG: dict = {
     # when False, those points are labelled "In Line".
     "band_blank_within_1sd_pricing_position": True,
     # Points beyond this many SDs from the trend line receive scatter labels
-    "scatter_label_sd_threshold": 1.4,
+    "scatter_label_sd_threshold": 1.0,
     # Within-bin outlier-detection parameters
     "robust_zscore_threshold": 3.5,
     "robust_iqr_multiplier": 1.5,
@@ -1123,6 +1124,12 @@ def plot_analysis(df: pd.DataFrame, chart_title: str) -> pd.DataFrame:
 
     ax.set_xscale("log")
     ax.set_yscale("log")
+    # Show both axes as whole numbers with thousands separators
+    # (e.g. 10 / 20 / 50 / 100 / 1,000) instead of 10^n-style labels.
+    for axis in (ax.xaxis, ax.yaxis):
+        axis.set_major_locator(LogLocator(base=10, subs=(1.0, 2.0, 5.0)))
+        axis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
+        axis.set_minor_formatter(NullFormatter())
 
     if not labeled_df.empty:
         annotate_outliers(ax, plot_df, labeled_df)
