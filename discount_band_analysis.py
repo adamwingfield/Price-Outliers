@@ -309,7 +309,7 @@ CONFIG: dict = {
     # when False, those points are labelled "In Line".
     "band_blank_within_1sd_discount_position": True,
     # Points beyond this many SDs from the trend line receive scatter labels
-    "scatter_label_sd_threshold": 1.8,
+    "scatter_label_sd_threshold": 1.5,
     # Within-bin outlier-detection parameters
     "robust_zscore_threshold": 3.5,
     "robust_iqr_multiplier": 1.5,
@@ -1922,16 +1922,20 @@ def prepare_analysis_export(
 ) -> pd.DataFrame:
     """Sort and order the columns of the analysis table for export.
 
-    Rows are sorted by product group (largest list value first), then
-    most-severe first, then by bin, number of within-bin methods triggered,
-    list value, and discount.
+    Rows are sorted by:
+      1. Severity -- A to Z (alphabetical, case-insensitive)
+      2. SD From Trend -- largest to smallest (signed value, so the most
+         over-discounted records come first within each severity)
+    Remaining ties (e.g. "Not Assessed" records, which have no SD From
+    Trend) are broken by product group (largest list value first), bin,
+    number of within-bin methods triggered, list value, and discount.
     """
-    severity_rank = {sev: i for i, sev in enumerate(SEVERITY_ORDER)}
     pg_rank = {pg: i for i, pg in enumerate(product_group_order or [])}
 
     def _sort_key(col: pd.Series) -> pd.Series:
         if col.name == "Severity":
-            return col.map(severity_rank)
+            # Alphabetical A to Z, ignoring case.
+            return col.astype(str).str.lower()
         if col.name == PRODUCT_GROUP_COL:
             return col.map(pg_rank).fillna(len(pg_rank))
         if col.name == "List Value Bin":
@@ -1940,7 +1944,8 @@ def prepare_analysis_export(
         return col
 
     sort_spec = [
-        (PRODUCT_GROUP_COL, True), ("Severity", True), ("List Value Bin", True),
+        ("Severity", True), ("SD From Trend", False),
+        (PRODUCT_GROUP_COL, True), ("List Value Bin", True),
         ("Bin Outlier Methods Triggered", False), (X_COL, True), (DISCOUNT_COL, False),
     ]
     present = [(c, a) for c, a in sort_spec if c in analysis_df.columns]
