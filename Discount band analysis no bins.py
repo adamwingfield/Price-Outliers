@@ -168,16 +168,6 @@ RECORDS_AGGREGATED_COL = "Records Aggregated"
 # belong to the same customer.
 UNKNOWN_CUSTOMER = "Unknown"
 
-# Severity labels in the order they should appear in the Excel export
-# (most severe first).
-SEVERITY_ORDER: list[str] = [
-    "Extreme Concern Outlier",
-    "High Concern Outlier",
-    "Lower Concern Outlier",
-    "Normal",
-    "Not Assessed",
-]
-
 # Product-group column (standard name) and placeholder for blank values.
 PRODUCT_GROUP_COL = "Product Group"
 UNKNOWN_PRODUCT_GROUP = "Unknown"
@@ -1780,29 +1770,31 @@ def prepare_analysis_export(
 ) -> pd.DataFrame:
     """Sort and order the columns of the analysis table for export.
 
-    Rows are sorted by product group (largest list value first), then
-    most-severe first, then by list value and discount.
+    Rows are sorted by:
+      1. Severity, A to Z (Extreme Concern Outlier, High Concern Outlier,
+         Lower Concern Outlier, Normal, Not Assessed).
+      2. SD From Trend, largest to smallest (most over-discounted first,
+         most under-discounted last).
+
+    Records with no SD From Trend (product groups too small to assess) are
+    placed last within their Severity.  *product_group_order* is no longer
+    used for sorting; it is kept so existing calls still work.
     """
-    severity_rank = {sev: i for i, sev in enumerate(SEVERITY_ORDER)}
-    pg_rank = {pg: i for i, pg in enumerate(product_group_order or [])}
+    sort_spec = [("Severity", True), ("SD From Trend", False)]
+    present = [(c, a) for c, a in sort_spec if c in analysis_df.columns]
 
     def _sort_key(col: pd.Series) -> pd.Series:
         if col.name == "Severity":
-            return col.map(severity_rank)
-        if col.name == PRODUCT_GROUP_COL:
-            return col.map(pg_rank).fillna(len(pg_rank))
+            # Case-insensitive A to Z.
+            return col.astype(str).str.lower()
         return col
 
-    sort_spec = [
-        (PRODUCT_GROUP_COL, True), ("Severity", True),
-        (X_COL, True), (DISCOUNT_COL, False),
-    ]
-    present = [(c, a) for c, a in sort_spec if c in analysis_df.columns]
     export_df = analysis_df.sort_values(
         [c for c, _ in present],
         ascending=[a for _, a in present],
         key=_sort_key,
         na_position="last",
+        kind="mergesort",  # stable: ties keep their existing order
     )
     return export_df[order_export_columns(list(export_df.columns))]
 
