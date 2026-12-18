@@ -138,7 +138,7 @@ CONFIG: dict = {
     # when False, those points are labelled "In Line".
     "band_blank_within_1sd_pricing_position": True,
     # Points beyond this many SDs from the trend line receive scatter labels
-    "scatter_label_sd_threshold": 1.0,
+    "scatter_label_sd_threshold": 1.2,
     # Within-bin outlier-detection parameters
     "robust_zscore_threshold": 3.5,
     "robust_iqr_multiplier": 1.5,
@@ -1175,22 +1175,30 @@ def order_export_columns(columns: list[str]) -> list[str]:
 def save_outliers(analysis_df: pd.DataFrame, output_path: Path) -> None:
     """Save the analysis table to a formatted Excel workbook.
 
-    Rows are sorted most-severe first, then by bin, number of within-bin
-    methods triggered, quantity, and price.  Applies colour-coded severity
+    Rows are sorted by:
+      1. Severity -- A to Z (alphabetical, case-insensitive)
+      2. SD From Trend -- smallest to largest (signed value, so the most
+         underpriced records come first within each severity)
+    Remaining ties are broken by bin, number of within-bin methods
+    triggered, quantity, and price.  Applies colour-coded severity
     fills, number formats (``EXCEL_NUMBER_FORMATS``), a styled and frozen
     header row, auto-filter, and auto-fit column widths.
     """
-    severity_rank = {sev: i for i, sev in enumerate(SEVERITY_ORDER)}
     export_df = analysis_df.sort_values(
         [
             "Severity",
+            "SD From Trend",
             "Procedure Unit Bin",
             "Bin Outlier Methods Triggered",
             "Procedure Quantity",
             "Procedure Price",
         ],
-        ascending=[True, True, False, True, False],
-        key=lambda col: col.map(severity_rank) if col.name == "Severity" else col,
+        ascending=[True, True, True, False, True, False],
+        # Severity: alphabetical A to Z, ignoring case.
+        key=lambda col: (
+            col.astype(str).str.lower() if col.name == "Severity" else col
+        ),
+        na_position="last",
     )
     export_df = export_df[order_export_columns(list(export_df.columns))]
     export_df.to_excel(
